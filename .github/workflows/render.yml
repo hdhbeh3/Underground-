@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       quality:
-        description: "draft = quick pipeline check, balanced = default, final = best"
+        description: "draft = quick pipeline check, balanced = higher quality, final = best"
         type: choice
-        default: balanced
+        default: draft
         options: [draft, balanced, final]
 
 env:
@@ -20,13 +20,19 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
-      - name: Extract project ZIP
-        run: unzip -oq underground-hill-house-explainer-v2-fixed.zip -d .
+      - name: Validate and extract project ZIP
+        run: |
+          test -f underground-hill-house-explainer-v3-github.zip
+          size=$(stat -c%s underground-hill-house-explainer-v3-github.zip)
+          echo "Project ZIP size: $size bytes"
+          test "$size" -lt $((25 * 1024 * 1024))
+          unzip -oq underground-hill-house-explainer-v3-github.zip -d .
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6
       - name: Pure-python tests (geometry, chunk coverage, reference guard, builder dry-run)
         run: |
           python3 scripts/test_geom.py
+          python3 scripts/test_frame_files.py
           python3 scripts/guard_no_references.py
           python3 scripts/stub_test.py
       - name: Matrix (exactly 8 chunks)
@@ -63,8 +69,13 @@ jobs:
     name: chunk ${{ matrix.chunk }} (frames ${{ matrix.start }}-${{ matrix.end }})
     steps:
       - uses: actions/checkout@v4
-      - name: Extract project ZIP
-        run: unzip -oq underground-hill-house-explainer-v2-fixed.zip -d .
+      - name: Validate and extract project ZIP
+        run: |
+          test -f underground-hill-house-explainer-v3-github.zip
+          size=$(stat -c%s underground-hill-house-explainer-v3-github.zip)
+          echo "Project ZIP size: $size bytes"
+          test "$size" -lt $((25 * 1024 * 1024))
+          unzip -oq underground-hill-house-explainer-v3-github.zip -d .
       - uses: actions/download-artifact@v4
         with: { name: scene-blend }
       - name: System libraries
@@ -95,8 +106,13 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Extract project ZIP
-        run: unzip -oq underground-hill-house-explainer-v2-fixed.zip -d .
+      - name: Validate and extract project ZIP
+        run: |
+          test -f underground-hill-house-explainer-v3-github.zip
+          size=$(stat -c%s underground-hill-house-explainer-v3-github.zip)
+          echo "Project ZIP size: $size bytes"
+          test "$size" -lt $((25 * 1024 * 1024))
+          unzip -oq underground-hill-house-explainer-v3-github.zip -d .
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg && sudo apt-get install -y python3-numpy
       - uses: actions/download-artifact@v4
         with: { pattern: "chunk-*", path: out, merge-multiple: true }
