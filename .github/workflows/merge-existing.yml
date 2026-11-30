@@ -1,0 +1,75 @@
+
+name: Merge Existing 8 Chunks
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Original successful render run ID"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  merge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate and extract project ZIP
+        run: |
+          test -f underground-hill-house-explainer-v5-github.zip
+          unzip -oq underground-hill-house-explainer-v5-github.zip -d .
+
+      - name: Install FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-numpy
+
+      - name: Download existing 8 rendered chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: chunk-*
+          path: out
+          merge-multiple: true
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Verify all 8 chunks are downloaded
+        run: |
+          echo "Downloaded chunk files:"
+          ls -lh out/
+          count=$(find out -maxdepth 1 -type f -name 'chunk_*.mp4' | wc -l)
+          echo "Chunk count: $count"
+          test "$count" -eq 8
+
+      - name: Merge chunks and build soundtrack
+        run: python3 scripts/merge_final.py
+
+      - name: Convert final video to yuv420p
+        run: |
+          ffmpeg -y -i out/final.mp4 \
+            -map 0:v:0 -map 0:a:0 \
+            -c:v libx264 -preset medium -crf 18 \
+            -pix_fmt yuv420p \
+            -c:a copy \
+            -movflags +faststart \
+            out/final_fixed.mp4
+          mv out/final_fixed.mp4 out/final.mp4
+
+      - name: Verify final MP4
+        run: python3 scripts/verify_final.py
+
+      - name: Upload final video
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-video
+          path: out/final.mp4
+          retention-days: 14
+          
