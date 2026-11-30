@@ -1,4 +1,5 @@
 name: Render explainer (8 parallel chunks)
+
 on:
   workflow_dispatch:
     inputs:
@@ -20,43 +21,67 @@ jobs:
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
+
       - name: Validate and extract project ZIP
         run: |
-          test -f underground-hill-house-explainer-v4-github.zip
-          size=$(stat -c%s underground-hill-house-explainer-v4-github.zip)
+          test -f underground-hill-house-explainer-v5-github.zip
+          size=$(stat -c%s underground-hill-house-explainer-v5-github.zip)
           echo "Project ZIP size: $size bytes"
           test "$size" -lt $((25 * 1024 * 1024))
-          unzip -oq underground-hill-house-explainer-v4-github.zip -d .
+          unzip -oq underground-hill-house-explainer-v5-github.zip -d .
+
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6
+
       - name: Pure-python tests (geometry, chunk coverage, reference guard, builder dry-run)
         run: |
           python3 scripts/test_geom.py
           python3 scripts/test_frame_files.py
           python3 scripts/guard_no_references.py
           python3 scripts/stub_test.py
+
       - name: Matrix (exactly 8 chunks)
         id: m
         run: |
           python3 scripts/chunks.py matrix > matrix.json
           python3 -c "import json;m=json.load(open('matrix.json'));assert len(m['include'])==8"
           echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/cache@v4
-        with: { path: "~/blender-4.2.3", key: blender-4.2.3-linux }
+        with:
+          path: "~/blender-4.2.3"
+          key: blender-4.2.3-linux
+
       - run: bash scripts/install_blender.sh
+
       - name: Build scene.blend (single source for all 8 chunks) + smoke-render one frame
         run: |
           blender -b --python blender/build_blend.py -- scene.blend "$QUALITY"
+
       - name: Probe frames (every scene + rain region 744-800), one Blender process per frame, draft quality
         run: python3 scripts/probe_frames.py --blend scene.blend
+
       - name: Upload crash reports / logs on failure
         if: always()
         uses: actions/upload-artifact@v4
-        with: { name: prepare-crash-logs, path: "out/crash_logs/*", if-no-files-found: ignore, retention-days: 7 }
+        with:
+          name: prepare-crash-logs
+          path: "out/crash_logs/*"
+          if-no-files-found: ignore
+          retention-days: 7
+
       - uses: actions/upload-artifact@v4
-        with: { name: scene-blend, path: "scene.blend", retention-days: 7 }
+        with:
+          name: scene-blend
+          path: "scene.blend"
+          retention-days: 7
+
       - uses: actions/upload-artifact@v4
-        with: { name: smoke-frame, path: "probe/f_007*.png", retention-days: 7, if-no-files-found: ignore }
+        with:
+          name: smoke-frame
+          path: "probe/f_007*.png"
+          retention-days: 7
+          if-no-files-found: ignore
 
   render:
     needs: prepare
@@ -69,36 +94,58 @@ jobs:
     name: chunk ${{ matrix.chunk }} (frames ${{ matrix.start }}-${{ matrix.end }})
     steps:
       - uses: actions/checkout@v4
+
       - name: Validate and extract project ZIP
         run: |
-          test -f underground-hill-house-explainer-v4-github.zip
-          size=$(stat -c%s underground-hill-house-explainer-v4-github.zip)
+          test -f underground-hill-house-explainer-v5-github.zip
+          size=$(stat -c%s underground-hill-house-explainer-v5-github.zip)
           echo "Project ZIP size: $size bytes"
           test "$size" -lt $((25 * 1024 * 1024))
-          unzip -oq underground-hill-house-explainer-v4-github.zip -d .
+          unzip -oq underground-hill-house-explainer-v5-github.zip -d .
+
       - uses: actions/download-artifact@v4
-        with: { name: scene-blend }
+        with:
+          name: scene-blend
+
       - name: System libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 \
             libnss3 libdbus-1-3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libgbm1 libasound2t64 libxcomposite1 libxdamage1 libxrandr2 libpango-1.0-0 libcairo2
+
       - uses: actions/cache@v4
-        with: { path: "~/blender-4.2.3", key: blender-4.2.3-linux }
+        with:
+          path: "~/blender-4.2.3"
+          key: blender-4.2.3-linux
+
       - run: bash scripts/install_blender.sh
+
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with:
+          node-version: 20
+
       - name: Remotion dependencies
         working-directory: remotion
         run: npm install --no-audit --no-fund && npx remotion browser ensure
+
       - name: Blender frames + Remotion composition for this chunk
         run: python3 scripts/run_chunk.py --chunk ${{ matrix.chunk }} --blend scene.blend --quality "$QUALITY"
+
       - name: Upload crash reports / logs on failure
         if: always()
         uses: actions/upload-artifact@v4
-        with: { name: "crash-logs-chunk-${{ matrix.chunk }}", path: "out/crash_logs/*", if-no-files-found: ignore, retention-days: 7 }
+        with:
+          name: "crash-logs-chunk-${{ matrix.chunk }}"
+          path: "out/crash_logs/*"
+          if-no-files-found: ignore
+          retention-days: 7
+
       - uses: actions/upload-artifact@v4
-        with: { name: "chunk-${{ matrix.chunk }}", path: "out/chunk_${{ matrix.chunk }}.mp4", retention-days: 7, if-no-files-found: error }
+        with:
+          name: "chunk-${{ matrix.chunk }}"
+          path: "out/chunk_${{ matrix.chunk }}.mp4"
+          retention-days: 7
+          if-no-files-found: error
 
   merge:
     needs: render
@@ -106,20 +153,32 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
       - name: Validate and extract project ZIP
         run: |
-          test -f underground-hill-house-explainer-v4-github.zip
-          size=$(stat -c%s underground-hill-house-explainer-v4-github.zip)
+          test -f underground-hill-house-explainer-v5-github.zip
+          size=$(stat -c%s underground-hill-house-explainer-v5-github.zip)
           echo "Project ZIP size: $size bytes"
           test "$size" -lt $((25 * 1024 * 1024))
-          unzip -oq underground-hill-house-explainer-v4-github.zip -d .
+          unzip -oq underground-hill-house-explainer-v5-github.zip -d .
+
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg && sudo apt-get install -y python3-numpy
+
       - uses: actions/download-artifact@v4
-        with: { pattern: "chunk-*", path: out, merge-multiple: true }
+        with:
+          pattern: "chunk-*"
+          path: out
+          merge-multiple: true
+
       - name: Concatenate chunks, build soundtrack once, mux
         run: python3 scripts/merge_final.py
+
       - name: Verify final MP4
         run: python3 scripts/verify_final.py
+
       - uses: actions/upload-artifact@v4
-        with: { name: final-video, path: "out/final.mp4", retention-days: 14 }
-        
+        with:
+          name: final-video
+          path: "out/final.mp4"
+          retention-days: 14
+          
